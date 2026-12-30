@@ -6,8 +6,8 @@ import ts from 'typescript';
 
 const file = path => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
 const script = path => ts.transpile(file(path).replace(/^import .*$/gm, '').replace(/^export /gm, ''), { target: ts.ScriptTarget.ES2022 });
-const context = vm.createContext({});
-vm.runInContext(script('src/lib/search.ts') + script('src/lib/organizer.ts') + script('src/lib/desktopQuick.ts'), context);
+const context = vm.createContext({ TextDecoder });
+vm.runInContext(script('src/lib/nameInitials.ts') + script('src/lib/search.ts') + script('src/lib/organizer.ts') + script('src/lib/desktopQuick.ts'), context);
 const item = (name, path, scope, source, isHidden = false) => ({ entry: { name, path, isHidden }, scope, source });
 const rows = [
   item('项目', 'C:/Desktop/项目.lnk', 'desktop', '个人桌面'),
@@ -17,6 +17,16 @@ const rows = [
   item('桌面配置', 'C:/Desktop/desktop.ini', 'desktop', '个人桌面', true),
 ];
 const sources = (scope, query) => Array.from(context.desktopQuickResults(rows, scope, query), x => x.source);
+
+test('initials find Chinese and CamelCase names while respecting scope and hidden files', () => {
+  const names = [item('微信', 'C:/apps/chat.lnk', 'desktop', '个人桌面'),
+    item('OneDrive', 'D:/tools/drive.lnk', 'mappings', '工具'), ...rows];
+  assert.equal(context.desktopQuickResults(names, 'desktop', 'WX')[0].entry.name, '微信');
+  assert.equal(context.desktopQuickResults(names, 'zones', 'BG')[0].entry.name, '报告.pdf');
+  assert.equal(context.desktopQuickResults(names, 'all', 'od')[0].entry.name, 'OneDrive');
+  assert.equal(context.desktopQuickResults(names, 'zones', 'od').length, 0);
+  assert.equal(context.desktopQuickResults(names, 'all', 'zmpz').length, 0);
+});
 
 test('blank query lists all three sources, hides system files and deduplicates Windows paths', () => {
   assert.deepEqual(new Set(sources('all', '')), new Set(['个人桌面', '客户资料', '仓库资料']));

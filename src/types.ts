@@ -110,6 +110,11 @@ export interface AppearanceSettings {
   cornerStyle: CornerStyle;
   borderStyle: BorderStyle;
   panelOpacity: number; // 0..1
+  dispersion?: number; // channel spread, 0..0.35
+  glassBlur?: number; // DIP, 0..8
+  glassHighlight?: number; // 0..1
+  refraction?: number; // edge displacement in DIP, 0..48
+  lensWidth?: number; // optical rim width in DIP, 2..32
 }
 
 export interface TodoItem {
@@ -138,11 +143,21 @@ export interface Widget {
   createdAt: number;
 }
 
+export interface LaunchpadCategory {
+  id: string;
+  name: string;
+  appIds: string[];
+}
+
 export interface PersistedState {
+  launchpadCategories?: LaunchpadCategory[];
+  launchpadOrders?: Record<string, string[]>;
   schemaVersion?: number;
   launcherReferences?: Record<string, DesktopEntry>;
   launchCollections?: LaunchCollection[];
   clipboardEnabled?: boolean;
+  topShelfEnabled?: boolean;
+  topShelfPaths?: string[];
   panelLayouts: Record<string, PanelLayout>;
   customGroups: CustomGroupDefinition[];
   tabGroups?: TabGroupDefinition[];

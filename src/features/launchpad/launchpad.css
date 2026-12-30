@@ -1,0 +1,98 @@
+.launchpad {
+  position: relative; isolation: isolate; height: 100dvh; overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; padding: clamp(10px, 2.1vh, 24px) 0 0;
+  border: 1px solid #ffffff42; border-radius: clamp(14px, 2.4vw, 26px);
+  box-shadow: inset 0 1px 1px #ffffff48, inset 0 -1px 2px #15273940;
+  color: #fff; font-family: "Segoe UI Variable Text","Microsoft YaHei UI",sans-serif;
+}
+.launchpad-wall {
+  position: absolute; z-index: -2; inset: -12px; pointer-events: none;
+  background: #354352 url("/assets/atrium-scenes/flow.jpg") center/cover no-repeat;
+  filter: blur(9px) saturate(.92); opacity: .91;
+}
+.launchpad::before { content:""; position:absolute; z-index:-1; inset:0; background:#23303f1a; pointer-events:none; }
+.launchpad [data-caption] { color: white; text-shadow: 0 1px 3px #172332aa; }
+.launchpad [data-ink="dark"] { color: #171b21; text-shadow: 0 1px 3px #ffffffa3; }
+.launchpad-search, .launchpad-round, .launchpad-actions button, .launchpad-categories [aria-pressed="true"] {
+  border: 1px solid #ffffff45; box-shadow: inset 0 1px 1px #ffffff35;
+  background: #dce6f228; backdrop-filter: blur(14px); border-radius: 999px;
+}
+.launchpad-search {
+  display: flex; align-items: center; flex-shrink: 0; gap: 9px;
+  width: min(280px, 64%); height: 34px; padding: 0 13px; cursor: text;
+  background: #1c253329; border-color: #27344538;
+}
+.launchpad-search:focus-within { border-color: #ffffff70; }
+.launchpad-search input {
+  flex:1; min-width:0; border:0; background:transparent; outline:none; font:inherit; color:inherit;
+}
+.launchpad-search input::placeholder { color:inherit; opacity:.92; }
+.launchpad-search button {display:grid; place-items:center;}
+.launchpad-actions { position:absolute; top:10px; right:12px; display:flex; gap:5px; opacity:.38; }
+.launchpad-actions:is(:hover,:focus-within) { opacity:1; }
+.launchpad-actions button { display:grid; place-items:center; width:25px;height:25px; color:#fff; background:#1825374d; }
+.launchpad-actions svg {width:13px;height:13px;}
+.launchpad-categories {
+  margin-top: 12px; display:flex; align-items:center; gap:5px; max-width:calc(100% - 24px);
+  padding:2px; overflow-x:auto; scrollbar-width:none; flex:none;
+}
+.launchpad-categories button {
+  display:inline-flex; align-items:center; justify-content:center; gap:5px; flex:none; height:30px;
+  padding:0 11px; border:1px solid transparent; border-radius:999px; font-size:13px; font-weight:600;
+}
+.launchpad-categories button:hover {background-color:#dce6f224;}
+.launchpad-categories button[aria-pressed="true"] { border-color:#ffffff50; }
+.launchpad-categories .launchpad-round {width:30px;padding:0;border-color:#ffffff54; background:#53607260; color:white;}
+.launchpad-round svg {width:15px;height:15px;}
+.launchpad-grid {
+  display:grid; grid-template-columns:repeat(var(--lp-cols),minmax(0,1fr)); grid-template-rows:repeat(var(--lp-rows),minmax(0,1fr));
+  width:min(92%, calc(var(--lp-cols) * 168px)); min-height:0; flex:1; margin-top:clamp(12px,2.6vh,25px);
+  touch-action:pan-y;
+}
+.launchpad-tile {
+  position:relative; display:flex; flex-direction:column; justify-content:center; align-items:center; gap:7px;
+  min-width:0; min-height:0; padding:4px 3px; border:1px solid transparent; border-radius:15px; background:transparent;
+}
+.launchpad-tile:is(:hover,[data-active],[data-over]) {background:#ceddee24; border-color:#ffffff3e;}
+.launchpad-tile[data-dragging] {opacity:.35;}
+.launchpad-drag-preview {height:100%; display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;
+  pointer-events:none; color:white; text-shadow:0 1px 3px #101722; filter:drop-shadow(0 6px 9px #14203066);}
+.launchpad-tile[data-over] {outline:2px solid #e7f4ffb8; outline-offset:-4px;}
+.launchpad-art {display:grid;place-items:center;width:var(--lp-icon);height:var(--lp-icon); max-height:65%; aspect-ratio:1;}
+.launchpad-art img, .launchpad-art > svg {width:100%;height:100%;object-fit:contain;filter:drop-shadow(0 2px 2px #12202d21);}
+.launchpad-art > svg {fill:#89a4bed9;stroke:#d4e7f5;stroke-width:1.15;}
+.launchpad-letter {
+  display:grid;place-items:center;width:88%;height:88%;border-radius:25%;background:linear-gradient(145deg,#869cb6,#486785);
+  border:1px solid #e1edfa77; font-size:calc(var(--lp-icon) * .4);color:white;font-weight:600;
+}
+.launchpad-caption {display:block;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:18px;font-weight:610;}
+.launchpad-pages {flex:none;display:flex;align-items:center;max-width:87%;height:clamp(42px,9vh,70px);overflow-x:auto;scrollbar-width:none;}
+.launchpad-pages button {padding:6px 4px;display:grid;place-items:center;}
+.launchpad-pages i {display:block;width:8px;height:8px;border-radius:50%;background:#e2e8ec69;box-shadow:0 0 1px #152638;}
+.launchpad-pages [aria-current] i {background:#fff;}
+.launchpad-empty, .launchpad-status {
+  position:absolute;left:50%;translate:-50% 0;padding:8px 16px;border-radius:16px;background:#26313cbd;
+  color:#fff;text-align:center; display:flex;gap:8px;align-items:center;
+}
+.launchpad-empty {top:48%;} .launchpad-status {bottom:10%;font-size:12px;}
+.launchpad :is(button,input):focus-visible {outline:2px solid #a7cdff;outline-offset:-2px;}
+.launchpad-search input:focus-visible {outline:none;}
+.launchpad-editor {max-height:min(85dvh,560px);grid-template-rows:auto auto auto minmax(0,1fr) auto;}
+.launchpad-editor>label {display:grid;gap:4px;}
+.launchpad-members {min-height:80px;max-height:33dvh;overflow:auto;}
+.launchpad-members label {display:flex;align-items:center;gap:8px;padding:5px 3px;}
+.launchpad-editor-actions {display:flex;gap:8px;justify-content:flex-end;}
+@media (max-width:680px) { .launchpad-categories button { padding-inline:7px; } }
+@media (prefers-reduced-transparency:reduce), (forced-colors:active) {
+  .launchpad {background:var(--background);color:var(--foreground);}
+  .launchpad-wall,.launchpad::before {display:none;}
+  .launchpad [data-caption],.launchpad [data-ink] {color:var(--foreground);text-shadow:none;}
+  .launchpad-search,.launchpad-categories [aria-pressed="true"] {background:var(--card);border-color:var(--ring);}
+  .launchpad-pages i {background:var(--muted-foreground);}
+  .launchpad-pages [aria-current] i {background:var(--foreground);}
+}
+@media (forced-colors:active) {
+  .launchpad-tile[data-active],.launchpad-categories [aria-pressed="true"] {border-color:Highlight;}
+  .launchpad-pages i {forced-color-adjust:none;background:GrayText;}
+  .launchpad-pages [aria-current] i {background:Highlight;}
+}

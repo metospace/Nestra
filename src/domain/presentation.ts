@@ -2,6 +2,16 @@ import type { AppearanceSettings, DisplayInfo, PanelLayout } from "@/types";
 
 export const cornerRadii = { square: 2, compact: 8, standard: 14, rounded: 22 };
 
+export function glassOptics(appearance?: Partial<AppearanceSettings>) {
+  return {
+    '--lens-strength': String(appearance?.refraction ?? 24),
+    '--lens-width': String(appearance?.lensWidth ?? 14),
+    '--lens-dispersion': String(appearance?.dispersion ?? .12),
+    '--glass-softness': (appearance?.glassBlur ?? 0) + 'px',
+    '--glass-glint': String(appearance?.glassHighlight ?? .8),
+  };
+}
+
 /** Desktop spans the virtual screen, including the taskbar. Place notices in a
  * real monitor's usable area, rather than at the bottom of that virtual screen. */
 export function desktopNoticePosition(displays: DisplayInfo[], viewport: { width: number; height: number }) {

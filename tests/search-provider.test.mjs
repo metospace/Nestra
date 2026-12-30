@@ -4,15 +4,37 @@ import vm from "node:vm";
 import ts from "typescript";
 import { test } from "node:test";
 
-const source = readFileSync(new URL("../src/lib/search.ts", import.meta.url), "utf8");
+const source = ["nameInitials", "search"].map(name => readFileSync(new URL(`../src/lib/${name}.ts`, import.meta.url), "utf8")).join("\n");
 const code = ts.transpile(source.replace(/^import .*$/gm, "").replace(/^export /gm, ""), { target: ts.ScriptTarget.ES2022 });
-const context = vm.createContext({});
+const context = vm.createContext({ TextDecoder });
 vm.runInContext(code, context);
 const entry = (path, name = path) => ({ id: `file:${path}`, path, name });
 const sources = (overrides = {}) => ({
   local: [entry("C:\\Desktop\\报告.pdf")], mappedPaths: [],
   everything: async () => ({ available: true, message: "Everything", total: 1, entries: [entry("E:\\资料\\报告.pdf")] }),
   mapped: async () => [], ...overrides,
+});
+
+test('desktop includes owned zones but excludes external mappings and registered-only apps', () => {
+  const path = 'src/stores/state.ts';
+  const ast = ts.createSourceFile(path, readFileSync(path, 'utf8'), ts.ScriptTarget.Latest, true);
+  const func = ast.statements.find(node => node.name?.text === 'matchesSearchScope');
+  const fixture = vm.createContext({store:{customGroups:[]}, inFolder:()=>false});
+  vm.runInContext(ts.transpile(func.getText(ast), {target:ts.ScriptTarget.ES2022}), fixture);
+  const entries = [['个人桌面',null],['公共桌面',null],['系统入口',null],['收纳区 文档','文档'],
+    ['映射 · D:\\Work','D:\\Work'],['映射 · 网络','\\\\host\\share'],['已安装应用',null]]
+    .map(([sourceLabel, zone]) => ({sourceLabel,zone}));
+  const found = scope => entries.filter(e => fixture.matchesSearchScope(e, scope));
+  assert.deepEqual(found('desktop'), entries.slice(0,4));
+  assert.deepEqual(found('zones'), [entries[3]]);
+});
+
+test('literal names outrank initials and initials outrank path-only matches', () => {
+  const rows = [entry('D:/wx/notes.txt', 'notes.txt'), entry('C:/apps/chat.lnk', '微信'), entry('C:/apps/wx.lnk', 'wx')];
+  assert.deepEqual(Array.from(context.rankSearch(rows, 'WX'), row => row.name), ['wx', '微信', 'notes.txt']);
+  assert.equal(context.matchesNameInitials('Visual Studio Code', 'vsc'), true);
+  assert.equal(context.matchesNameInitials('会议纪要.docx', 'hyjy'), true);
+  assert.equal(context.matchesNameInitials('会议纪要.docx', 'yj'), false);
 });
 
 test('exact names and prefixes outrank path matches; recent opens only break ties',()=>{
@@ -54,7 +76,7 @@ test("unavailable index leaves recursive mapped search usable with explicit limi
 test("local scopes do not request the disk index", async () => {
   const result = await context.runSearch("报告", "desktop", sources({ everything: async () => assert.fail("unexpected index query") }));
   assert.equal(result.entries.length, 1);
-  assert.equal(result.message, "桌面项目");
+  assert.equal(result.message, "桌面与收纳区");
 });
 
 test("deduplication ignores Windows path casing and preserves authoritative desktop metadata", async () => {

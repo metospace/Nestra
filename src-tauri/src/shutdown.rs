@@ -49,7 +49,7 @@ pub fn request_exit(app: &AppHandle) {
     let Ok(mut pending) = PENDING.lock() else { return; };
     if pending.is_some() || approved() { return; }
     let labels: BTreeSet<String> = app.webview_windows().into_keys()
-        .filter(|label| matches!(label.as_str(), "desktop" | "manager" | "search"))
+        .filter(|label| matches!(label.as_str(), "desktop" | "manager" | "search" | "launchpad"))
         .collect();
     let id = SEQUENCE.fetch_add(1, Ordering::Relaxed);
     *pending = Some(ExitRequest { id, waiting: labels.clone(), error: None });

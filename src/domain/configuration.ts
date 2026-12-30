@@ -44,6 +44,16 @@ export function validateConfiguration(input: unknown): asserts input is Persiste
   };
   inspect(input);
   if (input.launcherReferences !== undefined && !object(input.launcherReferences)) throw new Error("快捷引用格式无效");
+  if (input.topShelfEnabled !== undefined && typeof input.topShelfEnabled !== 'boolean') throw new Error("顶部收纳栏开关格式无效");
+  if (input.topShelfPaths !== undefined && (!Array.isArray(input.topShelfPaths) || input.topShelfPaths.length > 4 ||
+    input.topShelfPaths.some(path => typeof path !== 'string' || !/^(?:[a-z]:[\\/]|\\\\)/i.test(path)))) throw new Error("顶部收纳栏快捷引用格式无效");
+  const strings = (v: unknown): v is string[] => Array.isArray(v) && v.every(id => typeof id === 'string');
+  if (input.launchpadCategories !== undefined && (!Array.isArray(input.launchpadCategories) ||
+    input.launchpadCategories.some(c => !object(c) || typeof c.id !== 'string' || !c.id.startsWith('custom:') ||
+      typeof c.name !== 'string' || !c.name.trim() || !strings(c.appIds)) ||
+    new Set(input.launchpadCategories.map(c => c.id)).size !== input.launchpadCategories.length)) throw new Error("启动台分类格式无效");
+  if (input.launchpadOrders !== undefined && (!object(input.launchpadOrders) ||
+    !Object.values(input.launchpadOrders).every(strings))) throw new Error("启动台排列格式无效");
   const seen = new Set<string>(), directories = new Set<string>();
   for (const group of input.customGroups) {
     if (!object(group) || typeof group.id !== "string" || !group.id || typeof group.name !== "string" || !group.name.trim() || seen.has(group.id)) throw new Error("文件来源缺少名称或身份重复");
@@ -95,6 +105,10 @@ export function validateConfiguration(input: unknown): asserts input is Persiste
   if (!Array.isArray(input.launcherIds) || !input.launcherIds.every((id: unknown) => typeof id === "string")) throw new Error("快捷引用无效");
   for (const refs of [input.foldedItems ?? {}, input.itemOrders ?? {}]) if (!object(refs) || Object.entries(refs).some(([key, list]) => ["__proto__", "constructor", "prototype"].includes(key) || !Array.isArray(list) || !list.every(id => typeof id === "string"))) throw new Error("项目排序或折叠数据无效");
   if (!object(input.appearance) || !["clear", "matte", "glass", "acrylic"].includes(input.appearance.surfaceMaterial) || !["square", "compact", "standard", "rounded"].includes(input.appearance.cornerStyle) || !["none", "subtle", "strong", "shadow"].includes(input.appearance.borderStyle) || typeof input.appearance.panelOpacity !== "number" || !Number.isFinite(input.appearance.panelOpacity) || input.appearance.panelOpacity < .45 || input.appearance.panelOpacity > 1) throw new Error("外观数据无效");
+  for (const [key, min, max] of [['refraction', 0, 48], ['lensWidth', 2, 32], ['dispersion', 0, .35], ['glassBlur', 0, 8], ['glassHighlight', 0, 1]] as const) {
+    const value = input.appearance[key];
+    if (value !== undefined && (typeof value !== 'number' || !Number.isFinite(value) || value < min || value > max)) throw new Error("玻璃参数无效");
+  }
   for (const [key, ref] of Object.entries(input.launcherReferences ?? {})) if (["__proto__", "constructor", "prototype"].includes(key) || !object(ref) || ref.id !== key || typeof ref.path !== "string" || typeof ref.name !== "string" || typeof ref.target !== "string" || !["filesystem", "shell"].includes(ref.launchKind) || !["file", "folder", "shortcut", "url", "appref", "shell"].includes(ref.kind)) throw new Error("快捷引用目标无效");
 }
 

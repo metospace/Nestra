@@ -18,7 +18,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 const FIRST_SHELL: u32 = 1;
 const LAST_SHELL: u32 = 0x6FFF;
 const CMD_TO_DESKTOP: u32 = 0x7001;
-const CMD_LAUNCHER: u32 = 0x7002;
 const CMD_FOLD: u32 = 0x7003;
 const CMD_RENAME: u32 = 0x7004;
 
@@ -37,7 +36,7 @@ pub fn show_native(request: &crate::shell_worker::MenuRequest) -> Result<String,
             Some(windows::Win32::Foundation::HANDLE(1usize as _)))
             .map_err(|error| format!("无法标记系统菜单窗口：{error}"))?;
     }
-    let crate::shell_worker::MenuRequest { path, x: screen_x, y: screen_y, to_desktop, in_launcher, can_fold, can_rename } = request;
+    let crate::shell_worker::MenuRequest { path, x: screen_x, y: screen_y, to_desktop, can_fold, can_rename } = request;
     let (screen_x, screen_y) = (*screen_x, *screen_y);
     let (x, y) = if screen_x == 0 && screen_y == 0 {
         let mut pt = POINT::default();
@@ -83,12 +82,6 @@ pub fn show_native(request: &crate::shell_worker::MenuRequest) -> Result<String,
         if *to_desktop {
             let _ = AppendMenuW(popup, MF_STRING, CMD_TO_DESKTOP as usize, windows::core::w!("放回桌面"));
         }
-        let launcher_label = if *in_launcher {
-            windows::core::w!("移出快捷启动")
-        } else {
-            windows::core::w!("添加到快捷启动")
-        };
-        let _ = AppendMenuW(popup, MF_STRING, CMD_LAUNCHER as usize, launcher_label);
         if *can_fold {
             let _ = AppendMenuW(popup, MF_STRING, CMD_FOLD as usize, windows::core::w!("收入折叠"));
         }
@@ -121,9 +114,6 @@ pub fn show_native(request: &crate::shell_worker::MenuRequest) -> Result<String,
     }
     if cmd == CMD_TO_DESKTOP {
         return Ok("desktop".into());
-    }
-    if cmd == CMD_LAUNCHER {
-        return Ok("launcher".into());
     }
     if cmd == CMD_FOLD {
         return Ok("fold".into());

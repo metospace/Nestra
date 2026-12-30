@@ -20,6 +20,8 @@ test('async result enrichment preserves the latest keyboard selection and expand
   const resetEffect=effects.find(node=>node.getText(ast).includes('setVisibleCount(24)'));
   assert.ok(searchEffect&&resetEffect,'Exercise the production search and reset effects');
   const c=vm.createContext({visibleCount:24,results:[],active:0,message:'',loading:false,query:'a',scope:'all',resultsRef:{current:[]},activeRef:{current:0},revision:{current:0},window:{clearTimeout(){},setTimeout:fn=>{callback=fn;return 1;}},searchWithDetails:async(_query,_scope,apply)=>{partial=apply;apply({entries:[{id:'a'},{id:'b'}],message:'local'});return new Promise(resolve=>finish=resolve)}});
+  c.menuEntry = 'b';
+  c.setMenuEntry = value => { c.menuEntry = value; };
   c.setResults=value=>{c.results=value;c.resultsRef.current=value};
   c.setActive=value=>{c.active=value;c.activeRef.current=value};
   c.setMessage=value=>{c.message=value};c.setLoading=value=>{c.loading=value};c.setIndexFailed=value=>{c.indexFailed=value};
@@ -32,7 +34,7 @@ test('async result enrichment preserves the latest keyboard selection and expand
   // Refresh re-runs only the search effect, retaining selection and expanded rows.
   cancel();cancel=c.runSearchEffect();assert.equal(c.results[c.active].id,'b');assert.equal(c.visibleCount,31);
   // A query/scope change also runs the reset effect; cancelled searches cannot repopulate it.
-  cancel();c.query='new';c.resetSearchResults();cancel=c.runSearchEffect();assert.equal(c.active,0);assert.equal(c.results.length,0);
+  cancel();c.query='new';c.resetSearchResults();assert.equal(c.menuEntry,null);cancel=c.runSearchEffect();assert.equal(c.active,0);assert.equal(c.results.length,0);
   partial({entries:[{id:'stale'}],message:'stale'});assert.equal(c.results.length,0);cancel();
 });
 test('only failed moves are retried, with complete errors and session history retained',async()=>{

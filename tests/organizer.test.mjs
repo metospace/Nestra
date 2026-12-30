@@ -62,11 +62,12 @@ test("failed or cancelled zone deletion retains the group and its layout",async(
 
 const scanFn = storeAst.statements.find(s => ts.isFunctionDeclaration(s) && s.name?.text === "scanAllEntries");
 const scanCode = ts.transpile(scanFn.getText(storeAst), {target:ts.ScriptTarget.ES2022});
-test("launcher reference is restored without its previous folder mapping", async () => {
+test("retired launcher references are preserved without indexing external files", async () => {
   const entry = {id:"file:D:/Work/a.txt", path:"D:/Work/a.txt"};
-  const context = vm.createContext({runStateMutation: fn => fn(), isExitFrozen: () => false, store:{entries:[],customGroups:[],launcherIds:[entry.id]},scanDesktop:async()=>[],scanPaths:async paths=>{assert.deepEqual(Array.from(paths),[entry.path]); return [entry];}});
+  const context = vm.createContext({runStateMutation: fn => fn(), isExitFrozen: () => false, store:{entries:[],customGroups:[],launcherIds:[entry.id]},scanDesktop:async()=>[],scanPaths:async()=>assert.fail("retired references should not be scanned")});
   vm.runInContext(scanCode,context);
-  assert.deepEqual(Array.from(await context.scanAllEntries()),[entry]);
+  assert.deepEqual(Array.from(await context.scanAllEntries()),[]);
+  assert.deepEqual(Array.from(context.store.launcherIds),[entry.id]);
 });
 test("temporarily unavailable mapping retains previous entries for retry", async () => {
   const entry = {id:"file:D:/Work/a.txt",path:"D:/Work/a.txt"};

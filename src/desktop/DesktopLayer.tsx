@@ -9,19 +9,22 @@ import { installDesktopInputFocus } from '@/composables/desktopInputFocus';
 import { revealAutoHidePanel } from '@/composables/desktopPointer';
 import { useItemDrop, type DragAction } from '@/composables/useItemDrag';
 import { grantDesktopInput, releaseDesktopInput, showManager } from '@/lib/tauri';
-import { addCustomGroup, createWidget, dropPaths, getItemsByPanel, getVisibleDesktopPanels, initialize, isExitFrozen, LAUNCHER_PANEL_KEY, rescan, scheduleHitRectSync, showStatus, store, useNestra } from '@/stores/state';
+import { addCustomGroup, createWidget, dropPaths, getItemsByPanel, getVisibleDesktopPanels, initialize, isExitFrozen, rescan, scheduleHitRectSync, showStatus, store, useNestra } from '@/stores/state';
 import DesktopSearch from './DesktopSearch';
-import LauncherPanel from './LauncherPanel';
 import OrganizerPanel from './OrganizerPanel';
 import SearchOverlay from './SearchOverlay';
 import SurfaceSettings from './SurfaceSettings';
 import WidgetFrame from './WidgetFrame';
 import './desktop.css';
+import DesktopBackdrop from './DesktopBackdrop';
+import { useTopShelfHost } from './useTopShelfHost';
 
 interface ExternalHint { x: number; y: number; text: string; kind: DragAction; valid: boolean }
 export default function DesktopLayer() {
   const state = useNestra(), [externalHint, setExternalHint] = useState<ExternalHint | null>(null), [creatingZone, setCreatingZone] = useState(false);
   const creatingRef = useRef(false);
+  const primary = state.displays.find(display => display.isPrimary);
+  useTopShelfHost(state.ready, state.topShelfEnabled && !state.paused && !state.persistenceBlocked, JSON.stringify(primary));
   const desktopDrop = useItemDrop('desktop-return', { mode: 'return', label: '放回桌面（移动文件）' });
   async function createZone() { if (creatingRef.current || isExitFrozen()) return; creatingRef.current = true; setCreatingZone(true); try { await addCustomGroup(`收纳区 ${store.customGroups.length + 1}`); } finally { creatingRef.current = false; setCreatingZone(false); } }
   useEffect(() => {
@@ -51,7 +54,7 @@ export default function DesktopLayer() {
         const target = document.elementFromPoint(point.x / scale, point.y / scale)?.closest<HTMLElement>('[data-group-id]');
         if (event.payload.type !== 'drop') {
           const kind: DragAction = target?.dataset.dropMode === 'reference' ? 'reference' : target?.dataset.dropMode === 'blocked' ? 'blocked' : target ? 'move' : 'blocked';
-          setExternalHint({ x: point.x / scale, y: point.y / scale, text: target?.dataset.dropLabel ?? '拖到收纳区或快捷启动内松手', kind, valid: kind !== 'blocked' }); target?.classList.add('is-native-drop-target'); return;
+          setExternalHint({ x: point.x / scale, y: point.y / scale, text: target?.dataset.dropLabel ?? '拖到收纳区内松手', kind, valid: kind !== 'blocked' }); target?.classList.add('is-native-drop-target'); return;
         }
         const paths = event.payload.paths ?? []; setExternalHint(null);
         // Capture the actual native drop target before an async refresh can change the DOM.
@@ -67,9 +70,9 @@ export default function DesktopLayer() {
   useEffect(() => { scheduleHitRectSync(); }, [state]);
   const items = getItemsByPanel(), HintIcon = externalHint?.kind === 'reference' ? Link : externalHint?.kind === 'move' ? ArrowRight : Ban;
   return <div ref={desktopDrop.setNodeRef} className="desktop-layer fixed inset-0 overflow-hidden" data-desktop-background>
+    <DesktopBackdrop/>
     {externalHint && <div className={`drag-feedback is-${externalHint.kind}`} style={{ left: externalHint.x + 14, top: externalHint.y + 14 }} role="status"><HintIcon size={18} /><span><small>{externalHint.text}</small></span></div>}
-    {state.ready && <><DesktopSearch />{getVisibleDesktopPanels().filter(panel => panel.groupId !== 'launcher').map(panel => <OrganizerPanel key={panel.key} panel={panel} items={items[panel.key] ?? []} />)}
-      {state.panelLayouts[LAUNCHER_PANEL_KEY]?.visible !== false && <LauncherPanel />}
+    {state.ready && <><DesktopSearch />{getVisibleDesktopPanels().map(panel => <OrganizerPanel key={panel.key} panel={panel} items={items[panel.key] ?? []} />)}
       {state.widgets.filter(widget => widget.layout.visible !== false).map(widget => <WidgetFrame key={widget.id} widget={widget} />)}
       <SearchOverlay />{state.surfaceSettingsKey && <SurfaceSettings key={state.surfaceSettingsKey} panelKey={state.surfaceSettingsKey} />}
     </>}

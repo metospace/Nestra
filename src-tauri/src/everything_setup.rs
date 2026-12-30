@@ -136,8 +136,8 @@ fn drive_is_fixed(letter: u8) -> bool {
 
 fn default_install_dir() -> Option<PathBuf> {
     let preferred = std::env::current_exe().ok().and_then(|path| path.to_str().and_then(|s| s.as_bytes().first().copied()));
-    preferred.into_iter().chain(Some(b'D')).chain(b'D'..=b'Z')
-        .map(|drive| drive.to_ascii_uppercase()).find(|drive| *drive != b'C' && drive.is_ascii_alphabetic() && drive_is_fixed(*drive))
+    preferred.into_iter().chain(Some(b'D')).chain(b'D'..=b'Z').chain(Some(b'C'))
+        .map(|drive| drive.to_ascii_uppercase()).find(|drive| drive.is_ascii_alphabetic() && drive_is_fixed(*drive))
         .map(|drive| PathBuf::from(format!("{}:\\Apps\\Everything", drive as char)))
 }
 
@@ -172,8 +172,8 @@ fn validate_install_dir(input: &str) -> Result<PathBuf, String> {
     }
     let normalized = input.replace('/', "\\");
     let bytes = normalized.as_bytes();
-    if bytes.len() < 4 || !bytes[0].is_ascii_alphabetic() || bytes[1..3] != *b":\\" || bytes[0].eq_ignore_ascii_case(&b'C') || normalized[2..].contains(':') {
-        return Err("请选择 C 盘以外的本地磁盘目录，例如 D:\\Apps\\Everything".into());
+    if bytes.len() < 4 || !bytes[0].is_ascii_alphabetic() || bytes[1..3] != *b":\\" || normalized[2..].contains(':') {
+        return Err("请选择本地磁盘上的完整目录，例如 D:\\Apps\\Everything".into());
     }
     for part in normalized[3..].split('\\') {
         let stem = part.split('.').next().unwrap_or("").to_ascii_uppercase();
@@ -189,7 +189,7 @@ fn validate_install_dir(input: &str) -> Result<PathBuf, String> {
 fn validate_install_location(path: &Path) -> Result<(), String> {
     let drive = path.to_string_lossy().as_bytes()[0];
     if !drive_is_fixed(drive) { return Err("安装目录必须位于可用的本地固定磁盘".into()); }
-    // Do not let a D: junction silently install on C: or traverse a remote share.
+    // Resolve only ordinary local directories throughout the installation path.
     for ancestor in path.ancestors() {
         if let Ok(metadata) = fs::symlink_metadata(ancestor) {
             if metadata.file_attributes() & 0x400 != 0 { return Err("安装目录不能包含符号链接或目录联接，请选择普通文件夹".into()); }
@@ -394,9 +394,10 @@ mod tests {
     use super::*;
     #[test]
     fn rejects_unsafe_or_system_install_paths() {
-        for path in [r"C:\Apps\Everything", r"c:\Apps\Everything", r"D:Everything", r"\\server\apps", r"D:\", r"D:\Apps\..\Windows", r"D:\Apps\CON", r"D:\Apps\LPT1.txt", r"D:\Apps\Everything.", r"D:\Apps\Everything ", "D:\\Apps\\a\" /S", "D:\\Apps\\bad\nname", r"D:\Apps\foo:stream"] {
+        for path in [r"D:Everything", r"\\server\apps", r"D:\", r"D:\Apps\..\Windows", r"D:\Apps\CON", r"D:\Apps\LPT1.txt", r"D:\Apps\Everything.", r"D:\Apps\Everything ", "D:\\Apps\\a\" /S", "D:\\Apps\\bad\nname", r"D:\Apps\foo:stream"] {
             assert!(validate_install_dir(path).is_err(), "accepted {path:?}");
         }
+        assert!(validate_install_dir(r"C:\Apps\Everything").is_ok());
         assert_eq!(validate_install_dir("D:/应用/Everything Search").unwrap(), PathBuf::from(r"D:\应用\Everything Search"));
     }
     #[test]

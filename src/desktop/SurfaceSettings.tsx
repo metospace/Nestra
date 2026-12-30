@@ -12,7 +12,7 @@ import { displayAtPoint } from '@/lib/layout';
 import { clearSurfaceBackground, mutateStore, setPanelPresentation, setSurfaceAppearance, updateLayout, useNestra } from '@/stores/state';
 import type { PanelLayout } from '@/types';
 
-const materials = [{ label: '清透', value: 'clear' }, { label: '磨砂', value: 'matte' }, { label: '玻璃', value: 'glass' }, { label: '亚克力', value: 'acrylic' }];
+const materials = [{ label: '清透', value: 'clear' }, { label: '磨砂', value: 'matte' }, { label: '流光玻璃', value: 'glass' }, { label: '亚克力', value: 'acrylic' }];
 const corners = [{ label: '方正', value: 'square' }, { label: '紧凑', value: 'compact' }, { label: '标准', value: 'standard' }, { label: '圆润', value: 'rounded' }];
 const borders = [{ label: '无边框', value: 'none' }, { label: '细线', value: 'subtle' }, { label: '清晰', value: 'strong' }, { label: '阴影', value: 'shadow' }];
 const colors = ['#ffffff', '#edf4ff', '#eaf4ee', '#fff2df', '#172337', '#292632'];
@@ -29,7 +29,7 @@ export default function SurfaceSettings({ panelKey }: { panelKey: string }) {
   if (!layout) return null;
   const display = state.displays.length ? displayAtPoint(layout.x + layout.width / 2, layout.y + layout.height / 2, state.displays) : undefined;
   const appearance = surfaceAppearance(layout, state.appearance), position = settingsPosition(layout, viewport, display?.workArea ?? display);
-  const title = state.tabGroups.find(group => `tabs:${group.id}` === panelKey)?.name ?? state.panels.find(panel => panel.key === panelKey)?.title ?? '快捷启动';
+  const title = state.tabGroups.find(group => `tabs:${group.id}` === panelKey)?.name ?? state.panels.find(panel => panel.key === panelKey)?.title ?? '桌面面板';
   const close = () => mutateStore(draft => { draft.surfaceSettingsKey = ''; });
   const style = (key: keyof NonNullable<PanelLayout['appearance']>, value: unknown) => setSurfaceAppearance(panelKey, { [key]: value });
   const presentation = (patch: Parameters<typeof setPanelPresentation>[1]) => setPanelPresentation(panelKey, patch);

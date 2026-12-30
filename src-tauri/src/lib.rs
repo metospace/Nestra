@@ -1,6 +1,8 @@
 //! Application assembly: window lifecycle, tray menu, global shortcut and
 //! command registration.
 
+#[cfg(windows)]
+mod wallpaper;
 mod clipboard;
 mod commands;
 mod configuration;
@@ -27,6 +29,7 @@ mod paths;
 mod persistence;
 mod scanner;
 mod session;
+mod top_shelf;
 mod shutdown;
 #[cfg(windows)]
 mod startup;
@@ -52,6 +55,7 @@ use tauri_plugin_global_shortcut::{
 
 const HOTKEY_MANAGER: &str = "ctrl+alt+g";
 const HOTKEY_DESKTOP_QUICK: &str = "ctrl+alt+space";
+const HOTKEY_LAUNCHPAD: &str = "ctrl+alt+l";
 const HOTKEY_SEARCH: &str = "ctrl+alt+f";
 const HOTKEY_PAUSE: &str = "ctrl+alt+p";
 const TRAY_EVENT_NAME: &str = "nestra://tray";
@@ -79,6 +83,8 @@ pub fn run() {
                         #[cfg(all(windows, feature = "desktop-quick-preview"))]
                         desktop_diagnostics::record("quick-hotkey-received", ());
                         "desktop-quick"
+                    } else if shortcut == &Shortcut::from_str(HOTKEY_LAUNCHPAD).expect("valid hotkey") {
+                        "launchpad"
                     } else if shortcut == &Shortcut::from_str(HOTKEY_PAUSE).expect("valid hotkey") {
                         "pause"
                     } else { return; };
@@ -88,6 +94,7 @@ pub fn run() {
                         match action {
                             "manager" => toggle_manager(&app),
                             "search" => session::open_search(&app),
+                            "launchpad" => { if let Err(e) = session::open_launchpad(&app) { eprintln!("启动台：{e}"); } }
                             "desktop-quick" => session::open_desktop_quick(&app),
                             _ => { session::toggle_paused(&app); refresh_pause_label(&app); }
                         }
@@ -107,6 +114,25 @@ pub fn run() {
                     }
                 }
             }
+            #[cfg(windows)]
+            if let Some(state) = paths::state_file(app.handle()) {
+                files::init_move_history(state.with_file_name("file-moves.json"));
+            }
+            #[cfg(windows)]
+            if let Some(search) = app.get_webview_window("search") {
+                let window = search.as_ref().window().clone();
+                if let (Ok(hwnd), Ok(scale)) = (search.hwnd(), search.scale_factor()) {
+                    win32::round_search_window(hwnd.0 as isize, scale);
+                }
+                search.on_window_event(move |event| {
+                    let scale = match event {
+                        WindowEvent::ScaleFactorChanged { scale_factor, .. } => *scale_factor,
+                        WindowEvent::Resized(_) => match window.scale_factor() { Ok(scale) => scale, Err(_) => return },
+                        _ => return,
+                    };
+                    if let Ok(hwnd) = window.hwnd() { win32::round_search_window(hwnd.0 as isize, scale); }
+                });
+            }
             prepare_desktop_layer(app.handle())?;
             session::apply_takeover(app.handle());
             clipboard::init(app.handle());
@@ -119,6 +145,14 @@ pub fn run() {
             build_tray(app.handle())?;
             #[cfg(windows)]
             if let Some(manager) = app.get_webview_window("manager") {
+                if let Ok(Some(monitor)) = manager.current_monitor() {
+                    let area = monitor.work_area().size;
+                    let scale = monitor.scale_factor();
+                    let width = (f64::from(area.width) / scale * 0.92).min(1440.0);
+                    let height = (f64::from(area.height) / scale * 0.92).min(920.0);
+                    let _ = manager.set_size(tauri::LogicalSize::new(width, height));
+                    let _ = manager.center();
+                }
                 if let Ok(hwnd) = manager.hwnd() { instance::mark_manager(hwnd.0 as isize); }
             }
             // Manual launches always have a discoverable entry. Autostart stays
@@ -139,7 +173,7 @@ pub fn run() {
                 let window = window.clone();
                 tauri::async_runtime::spawn_blocking(move || { let _ = window.hide(); });
             }
-            WindowEvent::Focused(false) if matches!(window.label(), "search" | "desktop-quick") => {
+            WindowEvent::Focused(false) if matches!(window.label(), "search" | "desktop-quick" | "launchpad") => {
                 let window = window.clone();
                 tauri::async_runtime::spawn_blocking(move || {
                     let unfocused = matches!(window.is_focused(), Ok(false));
@@ -161,6 +195,7 @@ pub fn run() {
             _ => {}
         })
         .invoke_handler(tauri::generate_handler![
+            top_shelf::sync_top_shelf,
             commands::scan_applications,
             commands::pick_file,
             commands::set_clipboard_enabled,
@@ -183,6 +218,7 @@ pub fn run() {
             commands::everything_status,
             commands::install_everything,
             commands::start_everything,
+            wallpaper::desktop_backdrop,
             commands::list_displays,
             commands::pick_folder,
             commands::scan_desktop,
@@ -212,6 +248,7 @@ pub fn run() {
             commands::start_with_windows,
             commands::set_start_with_windows,
             commands::open_search,
+            commands::open_launchpad,
             commands::grant_desktop_input,
             commands::release_desktop_input,
             commands::show_shell_menu,
@@ -335,7 +372,7 @@ fn recreate_desktop_layer(app: &tauri::AppHandle) -> tauri::Result<()> {
 fn register_hotkeys(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     // 热键被占用时不能把整个应用带崩（本机 Ctrl+Alt+P 经常已被其他软件注册）。
     let _ = app.global_shortcut().unregister_all();
-    for spec in [HOTKEY_MANAGER, HOTKEY_SEARCH, HOTKEY_DESKTOP_QUICK, HOTKEY_PAUSE] {
+    for spec in [HOTKEY_MANAGER, HOTKEY_SEARCH, HOTKEY_DESKTOP_QUICK, HOTKEY_LAUNCHPAD, HOTKEY_PAUSE] {
         let shortcut = Shortcut::from_str(spec).expect("valid hotkey");
         let result = app.global_shortcut().register(shortcut);
         #[cfg(all(windows, feature = "desktop-quick-preview"))]
@@ -352,6 +389,7 @@ fn register_hotkeys(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Er
 fn build_tray(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
     let show = MenuItem::with_id(app, "manager", "显示管理器", true, None::<&str>)?;
     let search = MenuItem::with_id(app, "search", "搜索文件与应用\tCtrl+Alt+F", true, None::<&str>)?;
+    let launchpad = MenuItem::with_id(app, "launchpad", "应用启动台\tCtrl+Alt+L", true, None::<&str>)?;
     let desktop_quick = MenuItem::with_id(app, "desktop-quick", "桌面快开\tCtrl+Alt+Space", true, None::<&str>)?;
     let pause = MenuItem::with_id(app, "pause", "暂停整理，显示系统桌面\tCtrl+Alt+P", true, None::<&str>)?;
     let separator_1 = PredefinedMenuItem::separator(app)?;
@@ -372,6 +410,7 @@ fn build_tray(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> 
             &show,
             &search,
             &desktop_quick,
+            &launchpad,
             &pause,
             &separator_1,
             &note,
@@ -417,6 +456,7 @@ fn handle_tray_action(app: &tauri::AppHandle, event: MenuEvent) {
     match event.id().as_ref() {
         "manager" => show_manager(app),
         "search" => session::open_search(app),
+        "launchpad" => { if let Err(e) = session::open_launchpad(app) { eprintln!("启动台：{e}"); } }
         "desktop-quick" => session::open_desktop_quick(app),
         "pause" => {
             session::toggle_paused(app);

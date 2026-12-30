@@ -164,6 +164,8 @@ export function setStartWithWindows(enabled: boolean): Promise<boolean> {
   return invoke("set_start_with_windows", { enabled });
 }
 
+export const openLaunchpad = (): Promise<void> => invoke("open_launchpad");
+
 export function requestOpenSearch(): Promise<void> {
   return invoke("open_search");
 }
@@ -183,7 +185,6 @@ export function showShellMenu(options: {
   x: number;
   y: number;
   toDesktop: boolean;
-  inLauncher: boolean;
   canFold: boolean;
   canRename: boolean;
 }): Promise<string> {
@@ -192,7 +193,6 @@ export function showShellMenu(options: {
     x: options.x,
     y: options.y,
     toDesktop: options.toDesktop,
-    inLauncher: options.inLauncher,
     canFold: options.canFold,
     canRename: options.canRename,
   });

@@ -12,9 +12,11 @@ import { fileMoves, trackFileMoves, type MoveTask } from '@/composables/fileMove
 import { createHitRegionSync, normalizeHitRects } from "@/lib/hitRegions";
 import { inFolder, matchesFilter } from "@/lib/organizer";
 import { containSurface, createDisplayRecoveryGate, recoverSurface, recoverSurfaces } from "@/lib/layout";
+import { matchesNameInitials } from "@/lib/nameInitials";
 import { rankSearch, runSearch } from "@/lib/search";
 import { sourceFor, referenceFromId } from "@/domain/sources";
 import { FROST_APPEARANCE, migrateConfiguration, prepareRestore, reconcileStorageZones } from "@/domain/configuration";
+import { glassOptics } from "@/domain/presentation";
 import type { SearchScope, SearchResult } from "@/lib/search";
 import {
   listDisplays,
@@ -102,6 +104,10 @@ export const store = {
   launcherReferences: {} as Record<string, DesktopEntry>,
   launchCollections: [] as LaunchCollection[],
   clipboardEnabled: true,
+  topShelfEnabled: false,
+  topShelfPaths: [] as string[],
+  launchpadCategories: [] as NonNullable<PersistedState["launchpadCategories"]>,
+  launchpadOrders: {} as Record<string, string[]>,
   persistenceBlocked: false,
   applications: [] as DesktopEntry[],
   recentLaunchPaths: [] as string[],
@@ -392,7 +398,7 @@ export function searchResults(query: string): DesktopEntry[] {
       (entry) =>
         entry.name.toLowerCase().includes(needle) ||
         entry.sourceLabel.toLowerCase().includes(needle) ||
-        entry.target.toLowerCase().includes(needle),
+        entry.target.toLowerCase().includes(needle) || matchesNameInitials(entry.name, needle),
     )
     ;
 }
@@ -444,6 +450,13 @@ export function initialize(): Promise<void> {
 
 async function initializeService(): Promise<void> {
   await restoreState();
+  if (getCurrentWebviewWindow().label === "launchpad") {
+    applyAppearanceToCss();
+    await bindIpc();
+    store.ready = true;
+    publishState();
+    return;
+  }
   await recoverStorageZones();
   await syncMappingWatches();
   await refreshDisplays();
@@ -528,6 +541,7 @@ async function bindIpc(): Promise<void> {
     void applyRemoteState();
   });
 
+  if (label === "launchpad") return;
   await listen(DESKTOP_CHANGED_EVENT, () => {
     if (isExitFrozen()) return;
     // 静默重扫：桌面频繁变动时弹 toast 只会打扰用户。
@@ -602,6 +616,8 @@ async function prepareExit(requestId: number): Promise<void> {
 }
 
 function isEditingText(): boolean {
+  // Launchpad search and category drafts live in React, outside the shared store.
+  if (globalThis.document?.body?.dataset?.window === "launchpad") return false;
   const el = document.activeElement;
   return (
     el instanceof HTMLElement &&
@@ -619,16 +635,21 @@ export type { SearchScope } from "@/lib/search";
 
 function matchesSearchScope(entry: DesktopEntry, scope: SearchScope): boolean {
   if (scope === "applications") return entry.isApplication;
-  const mapped = store.customGroups.some((group) => group.mappedPath && inFolder(entry.path, group.mappedPath));
-  if (scope === "mappings") return mapped;
-  if (scope === "zones") return Boolean(entry.zone) && !mapped;
-  if (scope === "desktop") return !entry.zone && !mapped && ["个人桌面", "公共桌面", "系统入口"].includes(entry.sourceLabel);
+  // The scanner returns a single directory name for an owned zone and an absolute path for a mapping.
+  const ownedZone = !!entry.zone && !/[\\/]/.test(entry.zone);
+  if (scope === "desktop") return ownedZone || ["个人桌面", "公共桌面", "系统入口"].includes(entry.sourceLabel);
+  if (scope === "zones") return ownedZone;
+  if (scope === "mappings") return store.customGroups.some(group => group.mappedPath && inFolder(entry.path, group.mappedPath));
   return true;
 }
 
 export async function searchWithDetails(query: string, scope: SearchScope, onPartial?: (result: SearchResult) => void): Promise<SearchResult> {
   const needle = query.trim().toLowerCase();
-  const local = rankSearch([...store.entries, ...store.applications].filter(entry => !entry.isHidden && matchesSearchScope(entry, scope) && (!needle || `${entry.name} ${entry.path} ${entry.sourceLabel}`.toLowerCase().includes(needle))),query,store.recentLaunchPaths).slice(0,500);
+  const candidates = [...store.entries, ...store.applications].filter(entry =>
+    !entry.isHidden && matchesSearchScope(entry, scope) &&
+    (!needle || `${entry.name} ${entry.path} ${entry.sourceLabel}`.toLowerCase().includes(needle) || matchesNameInitials(entry.name, needle))
+  );
+  const local = rankSearch(candidates, query, store.recentLaunchPaths).slice(0, 500);
   const paths = store.customGroups.flatMap((group) => group.mappedPath ? [group.mappedPath] : []);
   return runSearch(query, scope, { local, mappedPaths: paths, everything: searchEverything, mapped: searchMappedFolders, recent:store.recentLaunchPaths }, onPartial);
 }
@@ -666,6 +687,11 @@ async function applyRemoteState(): Promise<void> {
     const merged = mergePersisted(lastSynced, snapshotFromStore(), persisted);
     const previousMappings = JSON.stringify(store.customGroups.map(g => g.mappedPath));
     applyPersisted(merged);
+    if (getCurrentWebviewWindow().label === "launchpad") {
+      lastSynced = persisted;
+      applyAppearanceToCss();
+      return;
+    }
     if (previousMappings !== JSON.stringify(store.customGroups.map(g => g.mappedPath))) {
       void syncMappingWatches();
       void rescan().catch(() => {});
@@ -832,6 +858,10 @@ function applyPersisted(persisted: PersistedState): void {
   store.launcherReferences = persisted.launcherReferences ?? {};
   store.launchCollections = persisted.launchCollections ?? [];
   store.clipboardEnabled = persisted.clipboardEnabled ?? true;
+  store.topShelfEnabled = persisted.topShelfEnabled === true;
+  store.launchpadCategories = persisted.launchpadCategories ?? [];
+  store.launchpadOrders = persisted.launchpadOrders ?? {};
+  store.topShelfPaths = (persisted.topShelfPaths ?? []).slice(0, 4);
   store.appearance = { ...DEFAULT_APPEARANCE, ...(persisted.appearance ?? {}) };
   // 旧版本默认接管桌面，老状态文件里 hideNativeIcons 常被写成 true。
   // 切换到共存模型后复位一次；标记随前端的正常保存链写入。
@@ -896,12 +926,6 @@ async function scanAllEntries(): Promise<DesktopEntry[]> {
     }
     for (const entry of mapped) if (!unique.has(entry.id)) unique.set(entry.id, entry);
   }
-  const referencePaths = store.launcherIds.filter(id => !unique.has(id))
-    .filter(id => id.startsWith("file:") || id.startsWith("app:shortcut:"))
-    .map(id => id.replace(/^(file:|app:shortcut:)/, ""));
-  if (referencePaths.length) {
-    for (const entry of await scanPaths(referencePaths)) if (!unique.has(entry.id)) unique.set(entry.id, entry);
-  }
   return [...unique.values()];
 }
 const refreshDesktop = createRefreshQueue(scanAllEntries, (entries) => {
@@ -941,6 +965,8 @@ function pruneGhostReferences(): void {
 /** 条目 id 随路径变化（重命名/移动进出收纳区）时，把引用迁到新 id 上。 */
 function migrateItemId(oldId: string, newId: string): void {
   if (oldId === newId) return;
+  const oldPath = oldId.replace(/^(file:|app:shortcut:)/, '').toLowerCase();
+  store.topShelfPaths = (store.topShelfPaths ?? []).map(path => path.toLowerCase() === oldPath ? newId.replace(/^(file:|app:shortcut:)/, '') : path);
 
   for (const [key, list] of Object.entries(store.foldedItems)) {
     if (list.includes(oldId)) {
@@ -990,6 +1016,7 @@ function migratePathReferences(fromPath: string, newPath: string): void {
   const entries = [...store.entries, ...Object.values(store.launcherReferences)];
   const ids = new Set([
     ...entries.map(entry => entry.id), ...store.launcherIds,
+    ...(store.topShelfPaths ?? []).map(path => 'file:' + path),
     ...Object.values(store.foldedItems).flat(), ...Object.values(store.itemOrders).flat(),
     ...store.launchCollections.flatMap(collection => collection.entryIds),
   ]);
@@ -1020,17 +1047,7 @@ function ensurePanels(): void {
     });
   }
 
-  // 快捷启动作为特殊面板注册，管理器里可以控制显隐。
   for (const tabs of store.tabGroups) panels.push({ key: `tabs:${tabs.id}`, groupId: `tabs:${tabs.id}`, title: tabs.name, glyph: "组", mode: "mixed", isSystem: false });
-  panels.push({
-    key: LAUNCHER_PANEL_KEY,
-    groupId: "launcher",
-    title: "快捷启动",
-    glyph: "快",
-    mode: "mixed",
-    isSystem: true,
-  });
-
   store.panels = panels;
   publishState();
 }
@@ -1080,6 +1097,7 @@ export function applyAppearanceToCss(): void {
   const root = document.documentElement;
   root.style.setProperty("--panel-opacity", String(store.appearance.panelOpacity));
   root.dataset.material = store.appearance.surfaceMaterial;
+  for (const [property, value] of Object.entries(glassOptics(store.appearance))) root.style.setProperty(property, value);
   root.classList.toggle("dark", store.appearance.theme === "dark");
 
   const radii: Record<string, string> = {
@@ -1214,6 +1232,7 @@ export function flushState(): Promise<void> {
       const applied = mergePersisted(local, snapshotFromStore(), merged, true);
       applyPersisted(applied);
       if (!equivalent(applied, merged)) scheduleSave();
+      if (globalThis.document?.body?.dataset?.window === "launchpad") return;
       ensurePanels(); ensureLayouts(); ensureLauncherLayout(); scheduleHitRectSync();
       return;
     }
@@ -1258,6 +1277,10 @@ function snapshotFromStore(): PersistedState {
     launcherReferences: store.launcherReferences ?? {},
     launchCollections: store.launchCollections ?? [],
     clipboardEnabled: store.clipboardEnabled ?? true,
+    topShelfEnabled: store.topShelfEnabled,
+    launchpadCategories: store.launchpadCategories ?? [],
+    launchpadOrders: store.launchpadOrders ?? {},
+    topShelfPaths: store.topShelfPaths ?? [],
     panelLayouts: store.panelLayouts,
     customGroups: store.customGroups,
     tabGroups: store.tabGroups,
@@ -1452,6 +1475,10 @@ function mergePersisted(
     launcherReferences: mergeMap(base?.launcherReferences, local.launcherReferences, remote.launcherReferences),
     launchCollections: orderBy(mergeMap(byId(base?.launchCollections), byId(local.launchCollections), byId(remote.launchCollections)), local.launchCollections, remote.launchCollections),
     clipboardEnabled: pickScalar(base?.clipboardEnabled, local.clipboardEnabled ?? true, remote.clipboardEnabled),
+    topShelfEnabled: pickScalar(base?.topShelfEnabled ?? false, local.topShelfEnabled ?? false, remote.topShelfEnabled),
+    launchpadCategories: orderBy(mergeMap(byId(base?.launchpadCategories), byId(local.launchpadCategories), byId(remote.launchpadCategories)), local.launchpadCategories, remote.launchpadCategories),
+    launchpadOrders: mergeMap(base?.launchpadOrders, local.launchpadOrders, remote.launchpadOrders),
+    topShelfPaths: mergeIds(base?.topShelfPaths, local.topShelfPaths, remote.topShelfPaths).slice(0, 4),
     panelLayouts: mergedLayouts,
     customGroups: orderBy(mergedGroups, local.customGroups, remote.customGroups),
     tabGroups: orderBy(mergedTabs, local.tabGroups, remote.tabGroups),
@@ -1637,7 +1664,7 @@ export async function dropPaths(paths: string[], groupId: string | null): Promis
       }
       if (added > 0) {
         scheduleSave();
-        showStatus(`已添加 ${added} 个快捷引用，原文件仍在桌面`);
+        showStatus(`已添加 ${added} 个快捷引用，原文件保留在原位`);
       } else {
         showStatus("这些项目已经在快捷启动里");
       }

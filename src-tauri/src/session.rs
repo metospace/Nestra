@@ -92,6 +92,30 @@ pub fn toggle_paused(app: &AppHandle) -> bool {
     next
 }
 
+pub fn open_launchpad(app: &AppHandle) -> Result<(), String> {
+    // The hotkey and the tray can arrive together on different blocking threads.
+    static OPEN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = OPEN.lock().map_err(|e| e.to_string())?;
+    let window = if let Some(existing) = app.get_webview_window("launchpad") {
+        existing
+    } else {
+        let config = app.config().app.windows.iter().find(|w| w.label == "launchpad")
+            .ok_or("启动台窗口配置缺失")?;
+        let mut builder = tauri::WebviewWindowBuilder::from_config(app, config).map_err(|e| e.to_string())?;
+        if let Ok(Some(monitor)) = app.primary_monitor() {
+            let area = monitor.work_area().size;
+            let scale = monitor.scale_factor();
+            builder = builder.inner_size((area.width as f64 / scale * 0.94).min(1000.0),
+                (area.height as f64 / scale * 0.94).min(660.0));
+        }
+        builder.build().map_err(|e| e.to_string())?
+    };
+    window.unminimize().map_err(|e| e.to_string())?;
+    window.show().map_err(|e| e.to_string())?;
+    window.set_focus().map_err(|e| e.to_string())?;
+    window.emit("nestra://launchpad-open", ()).map_err(|e| e.to_string())
+}
+
 pub fn open_search(app: &AppHandle) {
     if let Some(search) = app.get_webview_window("search") {
         let _ = search.show(); let _ = search.unminimize(); let _ = search.set_focus();

@@ -1,4 +1,5 @@
 import type { DesktopEntry, EverythingSearchResponse } from "@/types";
+import { matchesNameInitials } from './nameInitials';
 
 export type SearchScope = "all" | "everything" | "desktop" | "zones" | "mappings" | "applications";
 export interface SearchResult { entries: DesktopEntry[]; message: string; indexAvailable?: boolean }
@@ -15,9 +16,18 @@ interface SearchSources {
 export function rankSearch(entries: DesktopEntry[], query: string, recent: string[] = []): DesktopEntry[] {
   const needle=query.trim().toLowerCase();
   const recentRank=new Map(recent.map((path,index)=>[path.toLowerCase(),index]));
-  const score=(entry:DesktopEntry)=>{const name=entry.name.toLowerCase();return !needle?0:name===needle?0:name.replace(/\.[^.]+$/,'')===needle?1:name.startsWith(needle)?2:name.includes(needle)?3:4;};
+  function score(entry: DesktopEntry) {
+    const name = entry.name.toLowerCase();
+    if (!needle || name === needle) return 0;
+    if (name.replace(/\.[^.]+$/, '') === needle) return 1;
+    if (name.startsWith(needle)) return 2;
+    if (name.includes(needle)) return 3;
+    return matchesNameInitials(entry.name, needle) ? 4 : 5;
+  }
   const recency=(entry:DesktopEntry)=>recentRank.get(entry.path.toLowerCase())??recentRank.get(entry.target?.toLowerCase())??Number.MAX_SAFE_INTEGER;
-  return [...entries].sort((a,b)=>score(a)-score(b)||recency(a)-recency(b));
+  return entries.map(entry => ({entry, score: score(entry), recent: recency(entry)}))
+    .sort((a, b) => a.score - b.score || a.recent - b.recent)
+    .map(match => match.entry);
 }
 
 /** Keep scope and provider failures explicit; indexed results never enter the
@@ -36,7 +46,7 @@ export async function runSearch(query: string, scope: SearchScope, sources: Sear
     const key = entry.path.toLowerCase();
     if (!unique.has(key)) unique.set(key, entry);
   }
-  const label = { desktop: "桌面项目", zones: "收纳区项目", mappings: "已映射文件夹 · 子目录最多 12 层 / 20,000 个项目 · 最多 200 个匹配", applications: "开始菜单与已安装应用目录" };
+  const label = { desktop: "桌面与收纳区", zones: "收纳区项目", mappings: "已映射文件夹 · 子目录最多 12 层 / 20,000 个项目 · 最多 200 个匹配", applications: "开始菜单与已安装应用目录" };
   let message = useIndex ? index!.available
     ? index!.message + (index!.total > 200 ? ` · 索引匹配 ${index!.total} 项，加载前 200 项；缩小范围可继续查找` : "")
     : index!.message + (scope === "all" ? " · 当前搜索桌面、收纳区、映射文件夹和已安装应用" : " · 请重试查询或检查 Everything 索引状态")

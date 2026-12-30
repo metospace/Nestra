@@ -1,9 +1,9 @@
 import { useRef, useState, type MouseEvent } from 'react';
-import { ArrowUpRight, CornerUpLeft, FolderOpen, MoreHorizontal, Pencil, Pin, Trash2, FoldVertical, UnfoldVertical } from 'lucide-react';
+import { ArrowUpRight, CornerUpLeft, FolderOpen, MoreHorizontal, Pencil, Trash2, FoldVertical, UnfoldVertical } from 'lucide-react';
 import { useItemDrag, useItemDrop } from '@/composables/useItemDrag';
 import { sourceFor } from '@/domain/sources';
 import { launchEntry, revealEntry, showShellMenu } from '@/lib/tauri';
-import { cachedIconUrl, canManageEntry, foldItem, isLauncher, moveEntryToDesktop, moveItem, recycleDesktopItem, renameDesktopItem, rescan, showStatus, selectItem, selectPanelItems, toggleLauncher, unfoldItem, useNestra } from '@/stores/state';
+import { cachedIconUrl, canManageEntry, foldItem, moveEntryToDesktop, moveItem, recycleDesktopItem, renameDesktopItem, rescan, showStatus, selectItem, selectPanelItems, unfoldItem, useNestra } from '@/stores/state';
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger, ContextMenuSub, ContextMenuSubTrigger, ContextMenuSubContent } from '@/components/ui/context-menu';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -47,9 +47,8 @@ export default function ItemTile({ entry, folded, panelKey = '', compact, list, 
     setNativeMenuOpen(true);
     try {
       const dpr = window.devicePixelRatio || 1;
-      const result = await showShellMenu({ path: entry.path, x: Math.round(menuPoint.current.screenX * dpr), y: Math.round(menuPoint.current.screenY * dpr), toDesktop: Boolean(entry.zone) && managed, inLauncher: isLauncher(entry.id), canFold: Boolean(panelKey) && !folded, canRename: managed });
+      const result = await showShellMenu({ path: entry.path, x: Math.round(menuPoint.current.screenX * dpr), y: Math.round(menuPoint.current.screenY * dpr), toDesktop: Boolean(entry.zone) && managed, canFold: Boolean(panelKey) && !folded, canRename: managed });
       if (result === 'desktop') void moveEntryToDesktop(entry.id);
-      else if (result === 'launcher') toggleLauncher(entry.id);
       else if (result === 'fold' && panelKey) foldItem(panelKey, entry.id);
       else if (result === 'rename') rename();
       else if (result === 'invoked') window.setTimeout(() => void rescan(), 500);
@@ -71,7 +70,6 @@ export default function ItemTile({ entry, folded, panelKey = '', compact, list, 
           {entry.isFresh && <span className="fresh-dot" />}
           <EntryIcon entry={entry}/>
           <span className="tile-label">{entry.name}</span>
-          {isLauncher(entry.id) && <Pin className="launcher-pin" size={10} aria-label="已在快捷启动中" />}
         </button>
       </ContextMenuTrigger>
       <ContextMenuContent className="nestra-hit w-56 max-h-[80vh] overflow-y-auto">
@@ -82,7 +80,6 @@ export default function ItemTile({ entry, folded, panelKey = '', compact, list, 
         </ContextMenuSubContent></ContextMenuSub>}
         {entry.zone && managed && <ContextMenuItem onSelect={() => { void moveEntryToDesktop(entry.id); }}><CornerUpLeft />放回桌面</ContextMenuItem>}
         {panelKey && <ContextMenuItem onSelect={() => folded ? unfoldItem(panelKey, entry.id) : foldItem(panelKey, entry.id)}>{folded ? <UnfoldVertical /> : <FoldVertical />}{folded ? '取消折叠' : '收入折叠'}</ContextMenuItem>}
-        <ContextMenuItem onSelect={() => toggleLauncher(entry.id)}><Pin />{isLauncher(entry.id) ? '移出快捷启动' : '添加到快捷启动'}</ContextMenuItem>
         <ContextMenuSeparator />
         {managed && <ContextMenuItem onSelect={rename}><Pencil />重命名</ContextMenuItem>}
         {entry.kind !== 'shell' && <ContextMenuItem onSelect={() => void systemMenu()}><MoreHorizontal />更多系统操作…</ContextMenuItem>}

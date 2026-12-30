@@ -1,5 +1,6 @@
 import type { CustomGroupDefinition, DesktopEntry } from '@/types';
 import { rankSearch } from './search';
+import { matchesNameInitials } from './nameInitials';
 import { matchesFilter } from './organizer';
 
 export type DesktopQuickScope = 'all' | 'desktop' | 'zones' | 'mappings';
@@ -16,7 +17,7 @@ export function desktopQuickResults(items: QuickEntry[], scope: DesktopQuickScop
   for (const item of items) {
     const { entry, source } = item;
     if (entry.isHidden || (scope !== 'all' && scope !== item.scope)) continue;
-    if (needle && ![entry.name, entry.path, source].some(value => value.toLowerCase().includes(needle))) continue;
+    if (needle && ![entry.name, entry.path, source].some(value => value.toLowerCase().includes(needle)) && !matchesNameInitials(entry.name, needle)) continue;
     const key = quickPathKey(entry.path);
     if (!unique.has(key)) unique.set(key, item);
   }

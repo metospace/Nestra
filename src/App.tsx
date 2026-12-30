@@ -10,6 +10,8 @@ const ManagerApp = lazy(() => import('@/manager/ManagerApp'));
 const DesktopLayer = lazy(() => import('@/desktop/DesktopLayer'));
 const DesktopQuickWindow = lazy(() => import('@/features/DesktopQuickWindow'));
 const SearchWindow = lazy(() => import('@/features/SearchWindow'));
+const Launchpad = lazy(() => import('@/features/launchpad/Launchpad'));
+const TopShelf = lazy(() => import('@/features/TopShelf'));
 class WindowErrorBoundary extends Component<{children: ReactNode}, {error: string}> {
   state = {error: ''};
   static getDerivedStateFromError(error: Error) { return {error: error.message}; }
@@ -21,6 +23,8 @@ class WindowErrorBoundary extends Component<{children: ReactNode}, {error: strin
 }
 export default function App() {
   const label = getCurrentWebviewWindow().label;
+  if (label === 'launchpad') return <WindowErrorBoundary><TooltipProvider><Suspense fallback={null}><Launchpad/></Suspense></TooltipProvider></WindowErrorBoundary>;
+  if (label === 'top-shelf') return <WindowErrorBoundary><Suspense fallback={null}><TopShelf/></Suspense></WindowErrorBoundary>;
   return <WindowErrorBoundary><MotionConfig reducedMotion="user" transition={{duration: .16}}><TooltipProvider><ItemDragProvider><Suspense fallback={label === 'desktop' ? null : <div className="grid h-screen place-items-center text-sm text-muted-foreground" role="status">正在加载工作空间…</div>}>
     {label === 'manager' ? <ManagerApp /> : label === 'search' ? <SearchWindow /> : label === 'desktop-quick' ? <DesktopQuickWindow /> : <DesktopLayer />}
     <FileMoveResults /><ConfirmDialog />

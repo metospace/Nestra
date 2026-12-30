@@ -1,15 +1,17 @@
 #![cfg(windows)]
 
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, atomic::{AtomicU64, Ordering}};
-use serde::Serialize;
+use std::sync::Mutex;
+use serde::{Deserialize, Serialize};
 
 use crate::scanner;
 
 static FILE_OPERATION_LOCK: Mutex<()> = Mutex::new(());
-static MOVE_HISTORY: Mutex<Vec<MoveRecord>> = Mutex::new(Vec::new());
-static MOVE_SEQUENCE: AtomicU64 = AtomicU64::new(1);
-#[derive(Clone, Serialize)]
+static MOVE_HISTORY: Mutex<MoveHistory> = Mutex::new(MoveHistory {
+    path: None, entries: Vec::new(), loaded: false, dirty: false,
+});
+
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct MoveRecord {
     pub id: u64,
@@ -18,10 +20,72 @@ pub struct MoveRecord {
     pub to_path: String,
     pub created_at: i64,
     pub undone: bool,
-    #[serde(skip)]
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+struct JournalEntry {
+    #[serde(flatten)]
+    record: MoveRecord,
     identity: FileIdentity,
 }
-#[derive(Clone, Default, PartialEq)]
+
+#[derive(Default)]
+struct MoveHistory {
+    path: Option<PathBuf>,
+    entries: Vec<JournalEntry>,
+    loaded: bool,
+    dirty: bool,
+}
+
+impl MoveHistory {
+    fn load(&mut self) -> Result<(), String> {
+        if self.loaded { return Ok(()); }
+        if let Some(path) = &self.path {
+            match std::fs::read(path) {
+                Ok(bytes) => {
+                    self.entries = serde_json::from_slice(&bytes)
+                        .map_err(|e| format!("移动记录读取失败：{e}"))?;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                Err(error) => return Err(format!("移动记录读取失败：{error}")),
+            }
+        }
+        self.loaded = true;
+        Ok(())
+    }
+
+    fn flush(&mut self) -> Result<(), String> {
+        if !self.dirty { return Ok(()); }
+        if let Some(path) = &self.path {
+            let bytes = serde_json::to_vec(&self.entries).map_err(|e| e.to_string())?;
+            crate::persistence::atomic_write(path, &bytes)
+                .map_err(|e| format!("无法保存移动记录：{e}"))?;
+        }
+        self.dirty = false;
+        Ok(())
+    }
+
+    fn append(&mut self, source: &Path, destination: &Path) -> Result<(), String> {
+        self.load()?;
+        let identity = file_identity(destination)?;
+        let id = self.entries.last().map_or(1, |entry| entry.record.id + 1);
+        let record = MoveRecord {
+            id, name: destination.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+            from_path: source.to_string_lossy().into_owned(), to_path: destination.to_string_lossy().into_owned(),
+            created_at: chrono::Local::now().timestamp_millis(), undone: false,
+        };
+        self.entries.push(JournalEntry { record, identity });
+        if self.entries.len() > 50 { self.entries.drain(..self.entries.len() - 50); }
+        self.dirty = true;
+        self.flush()
+    }
+}
+
+pub fn init_move_history(path: PathBuf) {
+    if let Ok(mut history) = MOVE_HISTORY.lock() { history.path = Some(path); }
+}
+
+#[derive(Clone, Deserialize, Serialize, PartialEq)]
 struct FileIdentity { volume: u32, index: u64, directory: bool, size: u64, modified: u64 }
 fn file_identity(path: &Path) -> Result<FileIdentity, String> {
     use std::os::windows::{fs::OpenOptionsExt, io::AsRawHandle};
@@ -35,15 +99,19 @@ fn file_identity(path: &Path) -> Result<FileIdentity, String> {
         modified:if directory {0} else {((info.ftLastWriteTime.dwHighDateTime as u64)<<32)|info.ftLastWriteTime.dwLowDateTime as u64}})
 }
 fn record_move(source: &Path, destination: &Path) {
-    // A successful move is never reported as failed just because history could not be captured.
-    if let Ok(identity) = file_identity(destination) {
-        if let Ok(mut history) = MOVE_HISTORY.lock() {
-            history.push(MoveRecord {id:MOVE_SEQUENCE.fetch_add(1,Ordering::Relaxed),name:destination.file_name().unwrap_or_default().to_string_lossy().into_owned(),from_path:source.to_string_lossy().into_owned(),to_path:destination.to_string_lossy().into_owned(),created_at:chrono::Local::now().timestamp_millis(),undone:false,identity});
-            if history.len()>50 {history.remove(0);}
-        }
+    // The file has already moved. Do not retry the move if only its journal write fails.
+    if let Ok(mut history) = MOVE_HISTORY.lock() {
+        if let Err(error) = history.append(source, destination) { eprintln!("移动记录：{error}"); }
     }
 }
-pub fn list_file_moves() -> Vec<MoveRecord> { MOVE_HISTORY.lock().map(|items|items.iter().rev().cloned().collect()).unwrap_or_default() }
+
+pub fn list_file_moves() -> Result<Vec<MoveRecord>, String> {
+    let mut history = MOVE_HISTORY.lock().map_err(|e| e.to_string())?;
+    history.load()?;
+    history.flush()?;
+    Ok(history.entries.iter().rev().map(|entry| entry.record.clone()).collect())
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct UndoResult { pub from_path: String, pub new_path: String }
@@ -57,16 +125,25 @@ pub struct DissolveResult {
 pub fn undo_file_move(id: u64) -> Result<UndoResult, String> {
     let _guard = FILE_OPERATION_LOCK.lock().map_err(|e|e.to_string())?;
     let mut history = MOVE_HISTORY.lock().map_err(|e|e.to_string())?;
-    let record = history.iter_mut().find(|record|record.id==id).ok_or("移动记录已失效")?;
+    undo_from_history(&mut history, id)
+}
+
+fn undo_from_history(history: &mut MoveHistory, id: u64) -> Result<UndoResult, String> {
+    history.load()?;
+    let entry = history.entries.iter_mut().find(|entry| entry.record.id == id).ok_or("移动记录已失效")?;
+    let record = &mut entry.record;
     if record.undone {return Err("这次移动已经撤销".into());}
     let source = PathBuf::from(&record.to_path);
-    if file_identity(&source)? != record.identity {return Err("目标已修改或被替换，未移动任何文件；请手动检查位置".into());}
+    if file_identity(&source)? != entry.identity {return Err("目标已修改或被替换，未移动任何文件；请手动检查位置".into());}
     let destination = PathBuf::from(&record.from_path);
     if destination.exists() {return Err("原位置已有同名项目，撤销已停止；未覆盖任何文件".into());}
     if !destination.parent().is_some_and(Path::is_dir) {return Err("原目录已不存在，无法撤销".into());}
     move_path(&source,&destination)?;
     record.undone=true;
-    Ok(UndoResult {from_path:record.to_path.clone(),new_path:record.from_path.clone()})
+    let result = UndoResult {from_path:record.to_path.clone(),new_path:record.from_path.clone()};
+    history.dirty = true;
+    if let Err(error) = history.flush() { eprintln!("撤销已完成，{error}"); }
+    Ok(result)
 }
 
 /// 规范化路径用于比较：去掉 \\?\ 前缀与末尾分隔符、忽略大小写。
@@ -472,6 +549,30 @@ pub fn recycle_entry(path: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_fresh_history_reopens_and_undoes_a_move_exactly_once() {
+        use super::*;
+        let dir = std::env::temp_dir().join(format!("nestra-journal-{}-{}", std::process::id(), chrono::Utc::now().timestamp_nanos_opt().unwrap()));
+        std::fs::create_dir(&dir).unwrap();
+        let from = dir.join("原文件.txt");
+        let to = dir.join("收纳后.txt");
+        std::fs::write(&from, b"original").unwrap();
+        move_path(&from, &to).unwrap();
+        let fresh = || MoveHistory { path: Some(dir.join("journal.json")), ..Default::default() };
+        fresh().append(&from, &to).unwrap();
+        let mut reopened = fresh();
+        std::fs::write(&from, b"occupied").unwrap();
+        assert!(undo_from_history(&mut reopened, 1).is_err());
+        assert_eq!(std::fs::read(&from).unwrap(), b"occupied");
+        std::fs::remove_file(&from).unwrap();
+        undo_from_history(&mut reopened, 1).unwrap();
+        assert_eq!(std::fs::read(&from).unwrap(), b"original");
+        let mut restarted = fresh();
+        restarted.load().unwrap();
+        assert!(restarted.entries[0].record.undone);
+        assert!(undo_from_history(&mut restarted, 1).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
     use super::*;
     use std::os::windows::fs::OpenOptionsExt;
     struct Fixture(PathBuf);
@@ -487,7 +588,7 @@ mod tests {
         let fixture=Fixture::new();let source=fixture.0.join("undo.txt");let folder=fixture.0.join("destination");
         std::fs::create_dir(&folder).unwrap();std::fs::write(&source,b"original bytes").unwrap();
         let destination=PathBuf::from(move_to_folder(source.to_str().unwrap(),Some(folder.to_str().unwrap())).unwrap());
-        let id=list_file_moves().iter().find(|record|record.to_path==destination.to_string_lossy()).unwrap().id;
+        let id=list_file_moves().unwrap().iter().find(|record|record.to_path==destination.to_string_lossy()).unwrap().id;
         (fixture,source,destination,id)
     }
     #[test]
@@ -510,7 +611,7 @@ mod tests {
     #[test]
     fn undo_refuses_missing_parent_and_can_retry_after_parent_returns() {
         let fixture=Fixture::new();let from=fixture.0.join("old");let to=fixture.0.join("new");std::fs::create_dir(&from).unwrap();std::fs::create_dir(&to).unwrap();let source=from.join("test.txt");std::fs::write(&source,b"data").unwrap();
-        let destination=move_to_folder(source.to_str().unwrap(),Some(to.to_str().unwrap())).unwrap();let id=list_file_moves().iter().find(|record|record.to_path==destination).unwrap().id;
+        let destination=move_to_folder(source.to_str().unwrap(),Some(to.to_str().unwrap())).unwrap();let id=list_file_moves().unwrap().iter().find(|record|record.to_path==destination).unwrap().id;
         std::fs::remove_dir(&from).unwrap();assert!(undo_file_move(id).is_err());std::fs::create_dir(&from).unwrap();assert!(undo_file_move(id).is_ok());assert_eq!(std::fs::read(&source).unwrap(),b"data");
     }
     #[test]

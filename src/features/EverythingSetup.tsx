@@ -26,7 +26,7 @@ export default function EverythingSetup({ compact = false, hideWhenReady = false
     } catch (reason) { setFolderError(`无法选择安装目录：${String(reason)}`); }
     finally { setChoosing(false); }
   }
-  const validDirectory = /^[a-bd-z]:[\\/].+/i.test(directory.trim()) && !/["\r\n]/.test(directory);
+  const validDirectory = /^[a-z]:[\\/].+/i.test(directory.trim()) && !/["\r\n]/.test(directory);
   const progress = status?.totalBytes ? Math.min(100, Math.round(status.downloadedBytes / status.totalBytes * 100)) : undefined;
   const phaseLabels = { downloading: '正在下载', verifying: '正在校验安装包', installing: '正在安装', starting: '正在启动 Everything', idle: '正在准备', ready: '已连接', error: '安装未完成' };
   if (hideWhenReady && status?.running && !busy && !error) return null;
@@ -37,9 +37,9 @@ export default function EverythingSetup({ compact = false, hideWhenReady = false
     </div>{status?.running && !busy && <CheckCircle2 className="size-4 shrink-0 text-primary"/>}</div>
     {!status?.installed && status && !status.running && <>
       <p className="everything-setup-source">官方稳定版 1.4.1.1032 · 约 2 MB · 来源：voidtools.com</p>
-      <div className="everything-install-path"><label htmlFor={pathId}>安装目录（C 盘以外）</label><div><Input id={pathId} value={directory} onChange={event => { setDirectory(event.target.value); setEdited(true); setFolderError(null); }} disabled={busy || choosing} placeholder="例如 D:\Apps\Everything" spellCheck={false}/><Button variant="outline" disabled={busy || choosing} onClick={() => void chooseFolder()}><FolderOpen/>{choosing ? '正在选择' : '选择目录'}</Button></div></div>
+      <div className="everything-install-path"><label htmlFor={pathId}>安装目录</label><div><Input id={pathId} value={directory} onChange={event => { setDirectory(event.target.value); setEdited(true); setFolderError(null); }} disabled={busy || choosing} placeholder="例如 D:\Apps\Everything" spellCheck={false}/><Button variant="outline" disabled={busy || choosing} onClick={() => void chooseFolder()}><FolderOpen/>{choosing ? '正在选择' : '选择目录'}</Button></div></div>
       <p className="everything-setup-hint">从 voidtools 官方下载到上述目录，安装索引服务并随 Windows 启动。Windows 可能请求管理员权限，请在系统提示中允许。</p>
-      {!!directory && !validDirectory && <p className="everything-setup-error">请选择 C 盘以外的本地完整目录，例如 D:\Apps\Everything。</p>}
+      {!!directory && !validDirectory && <p className="everything-setup-error">请选择本地磁盘上的完整目录，例如 D:\Apps\Everything。</p>}
     </>}
     {busy && <div className="everything-setup-progress" role="status"><span><LoaderCircle className="size-3.5 animate-spin"/>{status?.message || '正在准备…'}{status?.phase === 'downloading' && progress !== undefined && ` · ${progress}%`}</span>{status?.phase === 'downloading' && progress !== undefined && <Progress value={progress} aria-label="Everything 下载进度"/>}</div>}
     {!busy && status && !error && <p className={status.phase === 'error' ? 'everything-setup-error' : 'everything-setup-hint'} role={status.phase === 'error' ? 'alert' : 'status'}>{status.message}</p>}

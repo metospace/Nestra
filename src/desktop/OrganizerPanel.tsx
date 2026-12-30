@@ -1,3 +1,4 @@
+import { matchesNameInitials } from '@/lib/nameInitials';
 import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { Check, CheckCheck, Ellipsis, EyeOff, FolderCog, History, ListChecks, Pencil, RefreshCw, Search, SlidersHorizontal, Trash2, UnfoldVertical, X } from 'lucide-react';
@@ -15,7 +16,7 @@ import { splitOrganizerOverflow } from '@/domain/organizerLayout';
 import { dropDescription, sourceFor } from '@/domain/sources';
 import { fileFilters, matchesFilter } from '@/lib/organizer';
 import { showManager } from '@/lib/tauri';
-import { batchMoveItems, batchReturnItems, bringToFront, confirmDialog, getItemsByPanel, getSelectedEntries, openSurfaceSettings, pinEntry, removeCustomGroup, removeTabGroup, renameCustomGroup, renameTabGroup, rescan, selectPanelItems, setActiveTab, setPanelVisible, showStatus, store, toggleFoldVisibility, updateGroupView, updateLayout, useNestra } from '@/stores/state';
+import { batchMoveItems, batchReturnItems, bringToFront, confirmDialog, getItemsByPanel, getSelectedEntries, openSurfaceSettings, removeCustomGroup, removeTabGroup, renameCustomGroup, renameTabGroup, rescan, selectPanelItems, setActiveTab, setPanelVisible, showStatus, store, toggleFoldVisibility, updateGroupView, updateLayout, useNestra } from '@/stores/state';
 import type { CustomGroupDefinition, DesktopEntry, Panel } from '@/types';
 import ItemTile, { EntryIcon } from './ItemTile';
 import { IconButton, ResizeHandles, surfaceStyle } from './SurfaceChrome';
@@ -39,7 +40,9 @@ export default function OrganizerPanel({ panel: rootPanel, items: initialItems }
   const [page, setPage] = useState(0);
   const [overflowOpen, setOverflowOpen] = useState(false);
   const [selectionBox, setSelectionBox] = useState<{ x: number; y: number; width: number; height: number } | null>(null), disposeBox = useRef<(() => void) | undefined>(undefined);
-  const filtered = items.filter(entry => matchesFilter(entry, aggregate ? aggregateFilter : activeGroup?.filter) && entry.name.toLowerCase().includes(localQuery.toLowerCase()));
+  const needle = localQuery.trim().toLowerCase();
+  const filtered = items.filter(entry => matchesFilter(entry, aggregate ? aggregateFilter : activeGroup?.filter)
+    && (entry.name.toLowerCase().includes(needle) || matchesNameInitials(entry.name, needle)));
   const foldedIds = new Set(state.foldedItems[panel.key] ?? []), foldedEntries = filtered.filter(entry => foldedIds.has(entry.id));
   const visibleEntries = showFolded ? filtered : filtered.filter(entry => !foldedIds.has(entry.id));
   const sizingCount = localQuery ? items.filter(entry => matchesFilter(entry, aggregate ? aggregateFilter : activeGroup?.filter) && (showFolded || !foldedIds.has(entry.id))).length : visibleEntries.length;
@@ -133,7 +136,7 @@ export default function OrganizerPanel({ panel: rootPanel, items: initialItems }
     </header>
     {tabModel && <Tabs value={aggregate ? '__all__' : activeGroup?.id} onValueChange={value => setActiveTab(tabModel.id, value)}><TabsList className="mx-2 mb-1 h-8 max-w-[calc(100%-16px)] justify-start overflow-x-auto"><TabsTrigger value="__all__">全部来源</TabsTrigger>{tabGroups.map(group => <TabsTrigger key={group.id} value={group.id} data-group-id={group.id} data-drop-label={dropDescription(group)} data-drop-mode={sourceFor(group).writable ? 'move' : 'blocked'}>{group.name}</TabsTrigger>)}</TabsList></Tabs>}
     {searchVisible && <div className="organizer-search"><Input ref={searchInput} value={localQuery} onChange={event => setLocalQuery(event.target.value)} placeholder="搜索此栏中的文件…" aria-label="搜索此栏中的文件" className="h-8" onPointerDown={event => event.stopPropagation()} onKeyDown={event => { if (event.key === 'Escape') { setSearchVisible(false); setLocalQuery(''); } }} /><IconButton aria-label="关闭栏内搜索" onClick={() => { setSearchVisible(false); setLocalQuery(''); }}><X /></IconButton></div>}
-    {selected.length > 1 && <div className="organizer-selection"><span>已选 {selected.length} 项</span><Button size="sm" variant="ghost" disabled={batchBusy} onClick={() => { selected.forEach(pinEntry); showStatus('已添加快捷引用，文件未移动'); }}>固定</Button><Button size="sm" variant="ghost" disabled={batchBusy} onClick={() => setMore(true)}>移动到…</Button>{selected.some(entry => entry.zone) && <Button size="sm" variant="ghost" disabled={batchBusy} onClick={() => void returnSelected()}>放回桌面</Button>}<IconButton aria-label="清除选择" onClick={() => selectPanelItems(panel.key, [])}><X /></IconButton></div>}
+    {selected.length > 1 && <div className="organizer-selection"><span>已选 {selected.length} 项</span><Button size="sm" variant="ghost" disabled={batchBusy} onClick={() => setMore(true)}>移动到…</Button>{selected.some(entry => entry.zone) && <Button size="sm" variant="ghost" disabled={batchBusy} onClick={() => void returnSelected()}>放回桌面</Button>}<IconButton aria-label="清除选择" onClick={() => selectPanelItems(panel.key, [])}><X /></IconButton></div>}
     {state.mappingErrors[panel.groupId] && <p role="status" className="px-3 pb-2 text-xs text-amber-600">{state.mappingErrors[panel.groupId]}</p>}
     {foldedEntries.length > 0 && !showFolded && <div ref={foldedDrop.setNodeRef} className="fold-strip" data-fold-target title="拖到分区或桌面上即可取出">{foldedEntries.slice(0, foldedPreviewCount).map(entry => <ItemTile key={entry.id} entry={entry} compact folded panelKey={panel.key} />)}{foldedEntries.length > foldedPreviewCount && <Button variant="ghost" size="sm" aria-label="展开全部折叠项目" onClick={() => setShowFolded(true)}>+{foldedEntries.length - foldedPreviewCount}</Button>}</div>}
     <div ref={contentRef} className={`organizer-content min-h-0 flex-1 overflow-hidden p-2 ${selected.length > 1 ? 'has-selection' : ''}`} onPointerDown={startBox}>

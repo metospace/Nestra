@@ -61,7 +61,7 @@ pub async fn move_to_folder(path: String, folder: Option<String>) -> Result<Stri
 
 #[tauri::command]
 pub async fn list_file_moves() -> Result<Vec<crate::files::MoveRecord>, String> {
-    tauri::async_runtime::spawn_blocking(crate::files::list_file_moves).await.map_err(|e|e.to_string())
+    tauri::async_runtime::spawn_blocking(crate::files::list_file_moves).await.map_err(|e|e.to_string())?
 }
 #[tauri::command]
 pub async fn undo_file_move(id: u64) -> Result<crate::files::UndoResult, String> {
@@ -416,6 +416,12 @@ pub fn set_start_with_windows(enabled: bool) -> Result<bool, String> {
 }
 
 #[tauri::command]
+pub async fn open_launchpad(app: AppHandle) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || crate::session::open_launchpad(&app))
+        .await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub async fn open_search(app: AppHandle) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || crate::session::open_search(&app))
         .await.map_err(|error| error.to_string())
@@ -558,7 +564,6 @@ pub async fn show_shell_menu(
     x: i32,
     y: i32,
     to_desktop: bool,
-    in_launcher: bool,
     can_fold: bool,
     can_rename: bool,
 ) -> Result<String, String> {
@@ -566,7 +571,7 @@ pub async fn show_shell_menu(
     {
         tauri::async_runtime::spawn_blocking(move || {
             let request = crate::shell_worker::Request::Menu { menu: crate::shell_worker::MenuRequest {
-                path, x, y, to_desktop, in_launcher, can_fold, can_rename,
+                path, x, y, to_desktop, can_fold, can_rename,
             }};
             crate::shell_worker::execute(&request, std::time::Duration::from_secs(300))?
                 .as_str().map(str::to_owned).ok_or_else(|| "系统菜单返回无效".into())
@@ -574,7 +579,7 @@ pub async fn show_shell_menu(
     }
     #[cfg(not(windows))]
     {
-        let _ = (path, x, y, to_desktop, in_launcher, can_fold, can_rename);
+        let _ = (path, x, y, to_desktop, can_fold, can_rename);
         Err("仅支持 Windows".into())
     }
 }

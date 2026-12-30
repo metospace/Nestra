@@ -15,7 +15,6 @@ pub struct MenuRequest {
     pub x: i32,
     pub y: i32,
     pub to_desktop: bool,
-    pub in_launcher: bool,
     pub can_fold: bool,
     pub can_rename: bool,
 }

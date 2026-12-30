@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "launchpad-window",
+  "description": "Allow the launchpad to switch its own fullscreen presentation.",
+  "windows": ["launchpad"],
+  "permissions": ["core:window:allow-set-fullscreen"]
+}

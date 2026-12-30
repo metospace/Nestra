@@ -6,7 +6,9 @@
     "desktop",
     "manager",
     "search",
-    "desktop-quick"
+    "desktop-quick",
+    "launchpad",
+    "top-shelf"
   ],
   "permissions": [
     "core:default",

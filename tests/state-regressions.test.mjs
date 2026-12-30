@@ -26,7 +26,7 @@ function setup() {
   const context = vm.createContext({
     store: { ready: true, entries: [], customGroups: [], tabGroups: [], panelLayouts: {}, foldedItems: {}, itemOrders: {},
       widgets: [], appearance: { styleVersion: 1, theme: 'dark', panelOpacity: .88 }, launcherIds: [], launcherReferences: {},
-      launchCollections: [], startWithWindows: false, hideNativeIcons: false },
+      launchCollections: [], topShelfEnabled: false, startWithWindows: false, hideNativeIcons: false },
     DEFAULT_APPEARANCE: {}, publishState() {}, zCounter: 0, lastSynced: null,
     persistChain: Promise.resolve(), saveTimer: undefined, fileChangeDepth: 0,
     pendingStateMutations: 0, preparingExit: null, previousBodyInert: false, exitInputFrozen: false, fileMoves: { busy: false },
@@ -79,6 +79,15 @@ test('theme changed while an older save is in flight remains light after that sa
   await c.flushState(); await c.applyRemoteState();
   assert.equal(c.store.appearance.theme, 'light');
   assert.equal(t.disk.appearance.theme, 'light');
+});
+
+test('an older desktop snapshot preserves a newly enabled top shelf during an unrelated save', () => {
+  const { c } = setup(), base = plain(c.snapshotFromStore());
+  delete base.topShelfEnabled;
+  const local = { ...base, topShelfEnabled: false, launcherIds: ['new'] };
+  const merged = c.mergePersisted(base, local, { ...base, topShelfEnabled: true });
+  assert.equal(merged.topShelfEnabled, true);
+  assert.deepEqual(Array.from(merged.launcherIds), ['new']);
 });
 
 for (const change of ['add', 'modify', 'delete', 'layout']) {

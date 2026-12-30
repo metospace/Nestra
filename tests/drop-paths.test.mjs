@@ -36,7 +36,7 @@ test("launcher drops are explicit references and never move a file", async () =>
   await t.context.dropPaths(["C:/Desktop/test.lnk"], "launcher");
   assert.equal(t.moves.length, 0);
   assert.deepEqual(t.store.launcherIds, ["old"]);
-  assert.match(t.messages[0], /原文件仍在桌面/);
+  assert.match(t.messages[0], /原文件保留在原位/);
 });
 test("a missed surface reports that no zone received the drop", async () => {
   const t = setup();

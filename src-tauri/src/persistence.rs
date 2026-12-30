@@ -154,7 +154,7 @@ pub fn import_regular_layout_once(source: &Path, preview: &Path) -> Result<bool,
     Ok(true)
 }
 
-fn atomic_write(file: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(crate) fn atomic_write(file: &Path, bytes: &[u8]) -> Result<(), String> {
     fs::create_dir_all(file.parent().ok_or("配置目录无效")?).map_err(|e| e.to_string())?;
     let temporary = file.with_extension(format!("{}.{}.tmp", std::process::id(), chrono::Utc::now().timestamp_nanos_opt().unwrap_or_default()));
     let result = (|| {

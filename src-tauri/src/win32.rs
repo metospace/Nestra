@@ -167,6 +167,30 @@ unsafe fn build_region(rects: &[RECT]) -> Option<HRGN> {
     Some(region)
 }
 
+/// Clip the actual popup and its input region to the WebView client bounds.
+pub fn round_search_window(handle: isize, scale: f64) {
+    let hwnd = HWND(handle as _);
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{ClientToScreen, CreateRoundRectRgn};
+    let mut client = RECT::default();
+    let mut outer = RECT::default();
+    let mut origin = POINT::default();
+    unsafe {
+        if GetClientRect(hwnd, &mut client).is_err() || GetWindowRect(hwnd, &mut outer).is_err()
+            || !ClientToScreen(hwnd, &mut origin).as_bool() || client.right <= 0 || client.bottom <= 0 { return; }
+        let (x, y) = (origin.x - outer.left, origin.y - outer.top);
+        // 22 logical pixels, shared with the search window's CSS radius.
+        let diameter = (44.0 * scale).round() as i32;
+        let shape = CreateRoundRectRgn(x, y, x + client.right + 1, y + client.bottom + 1, diameter, diameter);
+        if shape.0.is_null() { return; }
+        let previous = CreateRectRgn(0, 0, 0, 0);
+        let same = !previous.0.is_null() && GetWindowRgn(hwnd, previous).0 != 0 && EqualRgn(previous, shape).as_bool();
+        if !previous.0.is_null() { let _ = DeleteObject(previous.into()); }
+        // Changing an HWND region sends size notifications. Skip equal shapes.
+        if same || SetWindowRgn(hwnd, Some(shape), true) == 0 { let _ = DeleteObject(shape.into()); }
+    }
+}
+
 unsafe fn apply_surface_region(hwnd: HWND) {
     let rects = HIT_RECTS.read().map(|r| r.clone()).unwrap_or_default();
     if let Some(region) = build_region(&rects) {
@@ -1187,6 +1211,31 @@ mod tests {
     unsafe fn private_window() -> PrivateWindow {
         PrivateWindow(CreateWindowExW(WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW, w!("STATIC"), w!(""),
             WS_POPUP, 0, 0, 320, 200, None, None, None, None).unwrap())
+    }
+
+    #[test]
+    fn search_rounding_clips_four_corners_and_tracks_size_and_scale() {
+        use windows::Win32::Graphics::Gdi::PtInRegion;
+        unsafe {
+            let window = private_window();
+            for (width, height, scale) in [(320, 200, 1.0), (540, 390, 1.5), (780, 560, 2.0)] {
+                SetWindowPos(window.0, None, 0, 0, width, height, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOZORDER).unwrap();
+                round_search_window(window.0.0 as isize, scale);
+                let actual = CreateRectRgn(0, 0, 0, 0);
+                assert_ne!(GetWindowRgn(window.0, actual).0, 0);
+                let near_corner = (3.0 * scale) as i32;
+                for x in [near_corner, width - 1 - near_corner] {
+                    for y in [near_corner, height - 1 - near_corner] {
+                        assert!(!PtInRegion(actual, x, y).as_bool());
+                    }
+                }
+                for (x,y) in [(width/2,0), (0,height/2), (width-1,height/2), (width/2,height-1)] {
+                    assert!(PtInRegion(actual,x,y).as_bool());
+                }
+                assert!(!PtInRegion(actual,width,height/2).as_bool());
+                let _ = DeleteObject(actual.into());
+            }
+        }
     }
 
     #[test]

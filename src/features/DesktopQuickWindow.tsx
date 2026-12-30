@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input';
 import { desktopQuickAppearance, desktopQuickResults, desktopQuickStep, orderQuickLocation, quickItemKind, quickLocationEntries, quickLocations, quickPathKey, quickScanBudget, quickResultIndex, quickEnterResult, type QuickItemKind, type QuickLocation } from '@/lib/desktopQuick';
 import { iconSrc, launchEntry, listStorageZones, loadPersistedState, openEntry, resolveIconPairs, scanDesktop, scanFolder, type StorageZone } from '@/lib/tauri';
 import type { DesktopEntry, PersistedState } from '@/types';
+import { glassOptics } from '@/domain/presentation';
 
 const PAGE_SIZE = 48;
 const kinds = [['all', '全部'], ['folder', '文件夹'], ['file', '文件'], ['app', '应用']] as const;
@@ -198,6 +199,36 @@ export default function DesktopQuickWindow() {
     if (event.nativeEvent.isComposing || event.keyCode === 229 || event.defaultPrevented) return;
     if (event.key === 'Escape') { event.preventDefault(); void close(); return; }
     if (event.altKey && event.key === 'ArrowLeft') { event.preventDefault(); back(); return; }
+    if (!place && !query && list.current) {
+      const cards = Array.from(list.current.querySelectorAll<HTMLButtonElement>('.desktop-quick-locations > button'));
+      const index = cards.findIndex(card => card === event.target);
+      if (cards.length && (event.target === input.current || index >= 0)) {
+        if (event.key === 'Enter' && index < 0) {
+          event.preventDefault();
+          cards[0].click();
+          return;
+        }
+        if (['ArrowDown', 'ArrowUp', 'ArrowRight', 'ArrowLeft'].includes(event.key)) {
+          event.preventDefault();
+          let next = cards[0];
+          if (index < 0) {
+            if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = cards[cards.length - 1];
+          } else if (event.key === 'ArrowRight' || event.key === 'ArrowLeft') {
+            next = cards[Math.min(cards.length - 1, Math.max(0, index + (event.key === 'ArrowRight' ? 1 : -1)))];
+          } else {
+            const current = cards[index].getBoundingClientRect();
+            const direction = event.key === 'ArrowDown' ? 1 : -1;
+            const rows = cards.map(card => ({ card, rect: card.getBoundingClientRect() }))
+              .filter(({ rect }) => (rect.top - current.top) * direction > 1)
+              .sort((a, b) => (a.rect.top - b.rect.top) * direction ||
+                Math.abs(a.rect.left - current.left) - Math.abs(b.rect.left - current.left));
+            next = rows[0]?.card ?? cards[index];
+          }
+          next.focus();
+          return;
+        }
+      }
+    }
     if (event.target !== input.current) return;
     if (['ArrowDown', 'ArrowUp', 'ArrowLeft', 'ArrowRight'].includes(event.key)
         && (!['ArrowLeft', 'ArrowRight'].includes(event.key) || !query)) {
@@ -217,7 +248,7 @@ export default function DesktopQuickWindow() {
   const overview = !place && !allSearch;
   const title = place?.title ?? (allSearch ? '搜索结果' : '位置总览');
   return <main className="search-window desktop-quick-window" onKeyDown={handleKey} aria-labelledby="desktop-quick-title"
-    data-material={theme.material} style={{ '--quick-radius': theme.radius, '--quick-opacity': theme.opacity } as CSSProperties}>
+    data-material={theme.material} style={{ '--quick-radius': theme.radius, '--quick-opacity': theme.opacity, ...glassOptics(snapshot?.appearance) } as CSSProperties}>
     <header className="desktop-quick-heading">
       <span className="desktop-quick-brand" aria-hidden="true"><Monitor size={17}/></span>
       <h1 id="desktop-quick-title">桌面快开</h1>
